@@ -1,16 +1,55 @@
-# React + Vite
+# Physics AI Simulation Sandbox (Me_version_1)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+This is a clean, fully configured React + Three.js sandbox environment to build the Math/Physics AI Chatbot.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 🚀 Commands Run to Scaffold the Sandbox
 
-## React Compiler
+Here are the exact commands executed sequentially to configure this directory:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### 1. Initialize Vite React Project
+```bash
+npx -y create-vite@latest ./ --template react --no-interactive --overwrite
+```
+* **Explanation:** Downloads the latest Vite scaffolding tool and initializes a clean React project (JavaScript) directly in the current directory (`./`). The `--no-interactive` flag skips all prompts, and `--overwrite` clears out any existing conflicting files.
 
-## Expanding the Oxlint configuration
+### 2. Install Core Dependencies
+```bash
+npm install
+```
+* **Explanation:** Reads the newly scaffolded `package.json` file and downloads the default dependencies (React, React-DOM, and standard dev build dependencies) into a local `node_modules` folder.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+### 3. Downgrade Vite to Version 5 (Compatibility Fix)
+```bash
+npm install vite@5.4.11 @vitejs/plugin-react@5.1.1 --save-dev
+```
+* **Explanation:** Downgrades Vite and the React compiler plugin to Version 5. This is required because your system is running Node.js **v20.16.0**. Vite 6+ requires Node **v20.19.0+** or **v22.12+**, and will throw native binding engine errors (specifically with the `rolldown` bundler) on older Node releases. Downgrading to Vite 5 ensures total compatibility.
+
+### 4. Install 3D Physics and Math Libraries
+```bash
+npm install three @react-three/fiber @react-three/drei katex lucide-react
+```
+* **Explanation:** Installs the specialized libraries required for our project:
+  * `three`: Core 3D engine (Three.js).
+  * `@react-three/fiber`: React wrapper for Three.js.
+  * `@react-three/drei`: Useful 3D elements (Orbit controls, billboard text, grids).
+  * `katex`: Renders LaTeX math equations.
+  * `lucide-react`: Dynamic icon set.
+
+---
+
+## 💻 How to Run the App Locally
+
+To start the development server, run one of the following commands in your command prompt:
+
+### Standard Command:
+```bash
+npm run dev
+```
+
+### Path Ampersand Workaround Command:
+If Windows throws a `'Math\node_modules\.bin\' is not recognized` error because of the ampersand (`&`) in the folder name `AI_Simulation_Phy&Math`, run Vite directly with Node to bypass the shell parser:
+```bash
+node node_modules/vite/bin/vite.js
+```
