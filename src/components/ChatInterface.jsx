@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import katex from 'katex';
-import { Send, Sparkles, BookOpen, RefreshCw } from 'lucide-react';
-import { parseUserQuery, calculateCollision } from '../utils/physics';
+import { Send, Sparkles, BookOpen, Settings } from 'lucide-react';
+import { validateAndClampParams, COLLISION_EQUATIONS } from '../utils/physics';
+import { propagate } from '../utils/solver';
+import { generateExplanation } from '../utils/templates';
 
 // Helper to render LaTeX math strings using KaTeX
 export function renderMathText(text) {
@@ -64,89 +66,17 @@ export default function ChatInterface({ params, setParams, triggerSimulationRese
     }
   ]);
   const [inputValue, setInputValue] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem('gemini_api_key') || '');
+  const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef(null);
 
   // Auto scroll to bottom of chat
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, isLoading]);
 
-  // Generate automated tutoring response based on simulation parameters
-  const generateTutoringResponse = (m1, u1, m2, u2, e) => {
-    const outcome = calculateCollision(m1, u1, m2, u2, e);
-    const colType = e === 1 ? "perfectly elastic" : e === 0 ? "completely inelastic" : `partially inelastic (coefficient of restitution $e = ${e}$)`;
-
-    let responseText = `I have loaded your question parameters into the 3D simulation canvas:
-* **Block A (Blue):** $m_1 = ${m1}\\text{ kg}$, initial velocity $u_1 = ${u1}\\text{ m/s}$
-* **Block B (Green):** $m_2 = ${m2}\\text{ kg}$, initial velocity $u_2 = ${u2}\\text{ m/s}$
-* **Collision Type:** ${colType}
-
-### 1. Initial State Calculations:
-* Momentum of Block A: 
-$$p_{1i} = m_1 \\cdot u_1 = ${m1} \\cdot ${u1} = ${outcome.p1_init.toFixed(2)}\\text{ kg}\\cdot\\text{m/s}$$
-* Momentum of Block B: 
-$$p_{2i} = m_2 \\cdot u_2 = ${m2} \\cdot ${u2} = ${outcome.p2_init.toFixed(2)}\\text{ kg}\\cdot\\text{m/s}$$
-* Total Initial Momentum: 
-$$P_{total, i} = p_{1i} + p_{2i} = ${outcome.p_total_init.toFixed(2)}\\text{ kg}\\cdot\\text{m/s}$$
-
-* Initial Kinetic Energy ($KE_i$):
-$$KE_i = \\frac{1}{2}m_1 u_1^2 + \\frac{1}{2}m_2 u_2^2 = \\frac{1}{2}(${m1})(${u1})^2 + \\frac{1}{2}(${m2})(${u2})^2 = ${outcome.ke_total_init.toFixed(2)}\\text{ J}$$
-
----
-
-### 2. Solving for Final Velocities:
-Using the Conservation of Linear Momentum:
-$$m_1 u_1 + m_2 u_2 = m_1 v_1 + m_2 v_2$$
-
-`;
-
-    if (e === 0) {
-      responseText += `Since they stick together ($e = 0$), they share a common final velocity $v_f$:
-$$v_f = \\frac{m_1 u_1 + m_2 u_2}{m_1 + m_2} = \\frac{${outcome.p_total_init.toFixed(2)}}{${m1} + ${m2}} = ${outcome.v1.toFixed(2)}\\text{ m/s}$$
-
-Therefore, both blocks travel together at $v_1 = v_2 = ${outcome.v1.toFixed(2)}\\text{ m/s}$.`;
-    } else {
-      responseText += `Using the coefficient of restitution definition:
-$$e = \\frac{v_2 - v_1}{u_1 - u_2} \\implies v_2 - v_1 = ${e}(${u1} - (${u2})) = ${(e * (u1 - u2)).toFixed(2)}$$
-
-Solving this system of linear equations yields the final velocities:
-* **Final Velocity of Block A ($v_1$):**
-$$v_1 = ${outcome.v1.toFixed(2)}\\text{ m/s}$$
-* **Final Velocity of Block B ($v_2$):**
-$$v_2 = ${outcome.v2.toFixed(2)}\\text{ m/s}$$`;
-    }
-
-    responseText += `
-
----
-
-### 3. Post-Collision Proof & Conservation:
-* Final Total Momentum:
-$$P_{total, f} = m_1 v_1 + m_2 v_2 = (${m1})(${outcome.v1.toFixed(2)}) + (${m2})(${outcome.v2.toFixed(2)}) = ${outcome.p_total_final.toFixed(2)}\\text{ kg}\\cdot\\text{m/s}$$
-Notice that $P_{total, i} = P_{total, f} = ${outcome.p_total_init.toFixed(2)}\\text{ kg}\\cdot\\text{m/s}$ is conserved!
-
-* Final Kinetic Energy ($KE_f$):
-$$KE_f = \\frac{1}{2}(${m1})(${outcome.v1.toFixed(2)})^2 + \\frac{1}{2}(${m2})(${outcome.v2.toFixed(2)})^2 = ${outcome.ke_total_final.toFixed(2)}\\text{ J}$$
-* Kinetic Energy Lost:
-$$\\Delta KE = KE_i - KE_f = ${outcome.ke_lost.toFixed(2)}\\text{ J}$$
-
----
-
-### 4. Impulse Calculations (The Collision Event):
-Impulse $\\vec{J}$ is the change in momentum:
-* Impulse on Block A ($J_A$):
-$$J_A = \\Delta p_1 = m_1(v_1 - u_1) = ${m1}(${outcome.v1.toFixed(2)} - ${u1}) = ${outcome.impulseA.toFixed(2)}\\text{ N}\\cdot\\text{s}$$
-* Impulse on Block B ($J_B$):
-$$J_B = \\Delta p_2 = m_2(v_2 - u_2) = ${m2}(${outcome.v2.toFixed(2)} - ${u2}) = ${outcome.impulseB.toFixed(2)}\\text{ N}\\cdot\\text{s}$$
-
-Notice that $J_A = -J_B$. This is a direct consequence of **Newton's Third Law (Action & Reaction)**! During impact, Block A exerts a force on Block B, and Block B exerts an equal and opposite force on Block A for the exact same duration $\\Delta t$.
-
-*Feel free to press the **Play** button in the viewport to watch the collision, or adjust variables directly on the bottom controls.*`;
-
-    return responseText;
-  };
-
-  const handleSend = (textToSend) => {
+  const handleSend = async (textToSend) => {
     if (!textToSend.trim()) return;
 
     // Add user message
@@ -160,21 +90,212 @@ Notice that $J_A = -J_B$. This is a direct consequence of **Newton's Third Law (
     setMessages(prev => [...prev, newUserMessage]);
     setInputValue('');
 
-    // Parse the query
-    const parsed = parseUserQuery(textToSend);
-    setParams(parsed);
-    triggerSimulationReset();
+    // Check if API key is provided
+    if (!apiKey.trim()) {
+      setTimeout(() => {
+        setMessages(prev => [...prev, {
+          id: Date.now() + 1,
+          sender: 'assistant',
+          text: "⚠️ **API Key Required**: Please configure your OpenRouter API key to use the hybrid AI chatbot.\n\nClick the gear icon (⚙️ Settings) in the chat header above and paste your OpenRouter API key.",
+          timestamp: new Date()
+        }]);
+      }, 400);
+      return;
+    }
 
-    // Generate response after a small delay to simulate thinking
-    setTimeout(() => {
-      const tutorText = generateTutoringResponse(parsed.m1, parsed.u1, parsed.m2, parsed.u2, parsed.e);
-      setMessages(prev => [...prev, {
-        id: Date.now() + 1,
-        sender: 'assistant',
-        text: tutorText,
-        timestamp: new Date()
-      }]);
-    }, 400);
+    setIsLoading(true);
+
+    try {
+      const systemPrompt = `You are a parameter extraction engine for a 1D two-body collision physics simulator.
+You do NOT solve physics problems. You do NOT do algebra. Your only job is to read a student's question and output the facts it states, in the exact JSON schema provided.
+
+Rules:
+1. Extract every numeric value the question gives you into the 'known' object. Leave anything not stated as null. Do not guess or default values.
+2. If all five of m1, u1, m2, u2, e are given, set solve_type = "forward_outcome" and unknown_param = null — even if the question also asks for something like "what is the final velocity" or "how much energy was lost". The simulator will compute that from the five knowns.
+3. If exactly one of m1, u1, m2, u2, e is missing, AND at least one of v1 or v2 is given, set solve_type = "backward_param" and unknown_param to the missing base parameter's name.
+4. If more than one base parameter is missing and there isn't enough given information (e.g. two unknowns but the question only provides one final velocity), set is_solvable = false, solve_type = "invalid", and write a short clarification_needed question asking the student for the missing value.
+5. If the question does not describe a 1D two-object collision at all, set is_solvable = false and explain briefly in clarification_needed.
+6. Units: assume kg for mass, m/s for velocity unless stated otherwise. If a unit conversion is stated (e.g. "500 g"), convert it yourself before extraction (e.g. 0.5) — this is unit conversion, not physics-solving, so it's fine to do here.
+7. A "stationary" or "at rest" object has velocity 0. A collision where the objects "stick together" or is "completely inelastic" has coefficient of restitution e = 0. Treat these as stated facts, not guesses.
+8. Sign hints: Use context clues to infer velocity signs (e.g. "moving to the right" -> 1, "moving to the left" -> -1, "rebound" -> negative relative to initial, etc.).
+9. Output ONLY the JSON object. No prose, no markdown fences.
+10. The 'targets' array must ONLY contain standard variable names from the allowed list: ["m1", "u1", "m2", "u2", "e", "v1", "v2", "ke_lost", "impulse"]. Never use custom names like "v_final_common", "velocity", "energy_loss", etc.
+
+
+JSON Schema Output Format:
+{
+  "is_solvable": boolean,
+  "solve_type": "forward_outcome" | "backward_param" | "invalid",
+  "unknown_param": "m1" | "u1" | "m2" | "u2" | "e" | null,
+  "clarification_needed": string | null,
+  "known": {
+    "m1": number | null,            // mass of Block A (kg)
+    "u1": number | null,            // initial velocity of Block A (m/s)
+    "m2": number | null,            // mass of Block B (kg)
+    "u2": number | null,            // initial velocity of Block B (m/s)
+    "e": number | null,             // coefficient of restitution (0 to 1)
+    "v1": number | null,            // final velocity of Block A (m/s)
+    "v2": number | null,            // final velocity of Block B (m/s)
+    "p1_init": number | null,       // initial momentum of Block A (kg*m/s)
+    "p2_init": number | null,       // initial momentum of Block B (kg*m/s)
+    "p_total_init": number | null,  // total initial momentum (kg*m/s)
+    "p1_final": number | null,      // final momentum of Block A (kg*m/s)
+    "p2_final": number | null,      // final momentum of Block B (kg*m/s)
+    "p_total_final": number | null, // total final momentum (kg*m/s)
+    "ke1_init": number | null,      // initial kinetic energy of Block A (J)
+    "ke2_init": number | null,      // initial kinetic energy of Block B (J)
+    "ke_total_init": number | null, // total initial kinetic energy (J)
+    "ke1_final": number | null,     // final kinetic energy of Block A (J)
+    "ke2_final": number | null,     // final kinetic energy of Block B (J)
+    "ke_total_final": number | null,// total final kinetic energy (J)
+    "ke_lost": number | null,       // kinetic energy lost (J)
+    "impulse": number | null        // impulse on Block B (Ns)
+  },
+  "sign_hints": {
+    "u1": 1 | -1 | null,
+    "u2": 1 | -1 | null,
+    "v1": 1 | -1 | null,
+    "v2": 1 | -1 | null
+  },
+  "targets": string[] // list of variables requested to be solved. Must only use keys from this list: ["m1", "u1", "m2", "u2", "e", "v1", "v2", "ke_lost", "impulse"]. If a common velocity is requested, use ["v1", "v2"].
+}`;
+
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey.trim()}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: "google/gemini-2.5-flash",
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: textToSend }
+          ],
+          response_format: { type: "json_object" },
+          temperature: 0,
+		  max_tokens: 500
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(JSON.stringify(await response.json(), null, 2));
+      }
+
+      const responseData = await response.json();
+      const textResult = responseData.choices[0]?.message?.content;
+      if (!textResult) {
+        throw new Error("No content received from OpenRouter API.");
+      }
+
+      const parsedJSON = JSON.parse(textResult);
+
+      // Normalize target names to our physics graph variables
+      const rawTargets = parsedJSON.targets || [];
+      const normalizedTargets = [];
+      rawTargets.forEach(t => {
+        const lower = String(t).toLowerCase().trim();
+        if (
+          lower.includes('v_common') || 
+          lower.includes('v_final_common') || 
+          lower.includes('v_final') || 
+          lower.includes('vf') || 
+          lower.includes('common_velocity') ||
+          lower.includes('speed after collision') ||
+          lower.includes('velocity after collision') ||
+          lower.includes('final velocity') ||
+          lower.includes('final speed') ||
+          lower.includes('speed')
+        ) {
+          // If they stick together, v1 and v2 are the same common final velocity, so we target v1 and v2
+          if (!normalizedTargets.includes('v1')) normalizedTargets.push('v1');
+          if (!normalizedTargets.includes('v2')) normalizedTargets.push('v2');
+        } else if (
+          lower.includes('energy_lost') || 
+          lower.includes('lost_ke') || 
+          lower.includes('ke_loss') ||
+          lower.includes('lost in kinetic energy') ||
+          lower.includes('kinetic energy loss') ||
+          lower.includes('energy loss') ||
+          lower.includes('ke_lost')
+        ) {
+          if (!normalizedTargets.includes('ke_lost')) normalizedTargets.push('ke_lost');
+        } else {
+          // General mapping
+          let clean = lower
+            .replace('_final', '')
+            .replace('_init', '')
+            .replace('_', '');
+          if (clean === 'v1' || clean === 'v2' || clean === 'u1' || clean === 'u2' || clean === 'm1' || clean === 'm2' || clean === 'e' || clean === 'impulse' || clean === 'kelost') {
+            if (clean === 'kelost') clean = 'ke_lost';
+            if (!normalizedTargets.includes(clean)) normalizedTargets.push(clean);
+          } else {
+            // Keep it if it matches one of our known keys
+            if (!normalizedTargets.includes(lower)) normalizedTargets.push(lower);
+          }
+        }
+      });
+
+      let finalResponseText = "";
+      if (parsedJSON.is_solvable) {
+        // Propagate equations to find missing parameters
+        const propagation = propagate(
+          COLLISION_EQUATIONS,
+          parsedJSON.known,
+          parsedJSON.sign_hints || {},
+          normalizedTargets
+        );
+
+        if (propagation.unresolved.length > 0) {
+          finalResponseText = `I extracted some parameters from your question, but could not solve for the requested target variable(s): ${propagation.unresolved.join(', ')}.\n\nHere is what was resolved: ${propagation.resolved.join(', ')}. Please provide more details.`;
+        } else {
+          // Update simulation visualizer variables using the validated/clamped base 5 parameters
+          const simParams = validateAndClampParams({
+            m1: propagation.known.m1,
+            u1: propagation.known.u1,
+            m2: propagation.known.m2,
+            u2: propagation.known.u2,
+            e: propagation.known.e
+          });
+          setParams(simParams);
+          triggerSimulationReset();
+
+          // Generate LaTeX explanation response using templates.js
+          finalResponseText = generateExplanation(
+            parsedJSON.known,
+            propagation.known,
+            normalizedTargets
+          );
+        }
+      } else {
+        // Output clarification statement if unsolvable/invalid
+        finalResponseText = parsedJSON.clarification_needed || "I can only simulate 1D linear momentum and collision scenarios in this version. Other physics simulations will be supported in future versions.";
+      }
+
+      setMessages(prev => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          sender: "assistant",
+          text: finalResponseText,
+          timestamp: new Date()
+        }
+      ]);
+
+    } catch (error) {
+      console.error(error);
+      setMessages(prev => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          sender: "assistant",
+          text: `❌ API Call Failed\n\n${error.message}`,
+          timestamp: new Date()
+        }
+      ]);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleFormSubmit = (e) => {
@@ -184,11 +305,50 @@ Notice that $J_A = -J_B$. This is a direct consequence of **Newton's Third Law (
 
   return (
     <div className="chat-pane glass-panel">
-      <div className="chat-header">
-        <Sparkles className="icon-primary" size={20} style={{ color: 'var(--primary)' }} />
-        <h1>Physics AI Tutor</h1>
-        <div className="badge">Linear Momentum</div>
+      <div className="chat-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <Sparkles className="icon-primary" size={20} style={{ color: 'var(--primary)' }} />
+          <h1>Physics AI Tutor</h1>
+          <div className="badge">Linear Momentum</div>
+        </div>
+        <button 
+          className="btn-icon" 
+          onClick={() => setShowSettings(!showSettings)} 
+          title="AI Settings"
+          style={{ width: '30px', height: '30px' }}
+        >
+          <Settings size={16} style={{ color: showSettings ? 'var(--primary)' : 'var(--text-secondary)' }} />
+        </button>
       </div>
+
+      {showSettings && (
+        <div className="api-settings-panel" style={{ padding: '12px 20px', borderBottom: '1px solid var(--border-glass)', background: 'rgba(15, 23, 42, 0.4)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-secondary)', fontWeight: 600 }}>OpenRouter API Key</label>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <input
+              type="password"
+              className="chat-input"
+              style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-glass)', background: 'rgba(15, 23, 42, 0.6)', color: 'var(--text-primary)', fontSize: '13px' }}
+              placeholder="OpenRouter API key (sk-or-v1-...)"
+              value={apiKey}
+              onChange={(e) => {
+                setApiKey(e.target.value);
+                localStorage.setItem('gemini_api_key', e.target.value);
+              }}
+            />
+            <button 
+              className="preset-chip"
+              style={{ margin: 0, padding: '0 14px', borderRadius: '8px', height: '36px', justifyContent: 'center' }}
+              onClick={() => setShowSettings(false)}
+            >
+              Done
+            </button>
+          </div>
+          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+            Enter your OpenRouter API key. Key is saved only in your local browser storage.
+          </span>
+        </div>
+      )}
 
       <div className="chat-history">
         {messages.map((msg) => (
@@ -201,6 +361,17 @@ Notice that $J_A = -J_B$. This is a direct consequence of **Newton's Third Law (
             </span>
           </div>
         ))}
+        {isLoading && (
+          <div className="chat-bubble assistant">
+            <div className="bubble-content">
+              <div className="typing-indicator">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
@@ -212,6 +383,7 @@ Notice that $J_A = -J_B$. This is a direct consequence of **Newton's Third Law (
               key={index}
               className="preset-chip"
               onClick={() => handleSend(preset.query)}
+              disabled={isLoading}
             >
               <BookOpen size={14} />
               <span>{preset.label}</span>
@@ -228,8 +400,9 @@ Notice that $J_A = -J_B$. This is a direct consequence of **Newton's Third Law (
             placeholder="Ask a question (e.g. A 2kg cart hits a 5kg cart at rest)..."
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
+            disabled={isLoading}
           />
-          <button type="submit" className="chat-send-btn">
+          <button type="submit" className="chat-send-btn" disabled={isLoading}>
             <Send size={16} />
           </button>
         </form>

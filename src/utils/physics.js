@@ -144,117 +144,286 @@ export function getSimulationStateAtTime(t, m1, u1, m2, u2, e) {
 
 
 /**
- * Textual parser using RegExp to extract parameters from user queries.
- * Handles patterns like "mass of A is 3kg", "speed of B is -2 m/s", "elastic collision" etc.
+ * Validates and clamps physics parameters to ensure they are physically realistic
+ * and render correctly within simulation bounds.
+ * 
+ * @param {object} rawParams - Parameters extracted by the LLM
+ * @returns {object} Validated and clamped parameters
  */
-export function parseUserQuery(query) {
-  const q = query.toLowerCase();
-  
-  // Default values
-  let m1 = 2;
-  let u1 = 4;
-  let m2 = 2;
-  let u2 = 0;
-  let e = 1.0; // Default fully elastic
+export function validateAndClampParams(rawParams) {
+  let m1 = parseFloat(rawParams?.m1 ?? 2.0);
+  let u1 = parseFloat(rawParams?.u1 ?? 4.0);
+  let m2 = parseFloat(rawParams?.m2 ?? 2.0);
+  let u2 = parseFloat(rawParams?.u2 ?? 0.0);
+  let e = parseFloat(rawParams?.e ?? 1.0);
 
-  // Mass of A/1
-  const m1Regexes = [
-    /mass(?: of)?(?: block| cart)? a(?:\s+is|\s*=)?\s*(\d+(?:\.\d+)?)/i,
-    /(\d+(?:\.\d+)?)\s*kg(?:\s+block|\s+cart)? a/i,
-    /a\s*=\s*(\d+(?:\.\d+)?)\s*kg/i,
-    /(\d+(?:\.\d+)?)\s*kg\s+(?:moving|hits)/i // fallback first mass mentioned
-  ];
-  for (const regex of m1Regexes) {
-    const match = q.match(regex);
-    if (match) {
-      m1 = parseFloat(match[1]);
-      break;
-    }
-  }
+  // Validate numbers, fallback to defaults if NaN
+  if (isNaN(m1)) m1 = 2.0;
+  if (isNaN(u1)) u1 = 4.0;
+  if (isNaN(m2)) m2 = 2.0;
+  if (isNaN(u2)) u2 = 0.0;
+  if (isNaN(e)) e = 1.0;
 
-  // Mass of B/2
-  const m2Regexes = [
-    /mass(?: of)?(?: block| cart)? b(?:\s+is|\s*=)?\s*(\d+(?:\.\d+)?)/i,
-    /(\d+(?:\.\d+)?)\s*kg(?:\s+block|\s+cart)? b/i,
-    /b\s*=\s*(\d+(?:\.\d+)?)\s*kg/i,
-    /hits\s+a\s+(\d+(?:\.\d+)?)\s*kg/i // match block B mass when written as "hits a 3 kg block"
-  ];
-  for (const regex of m2Regexes) {
-    const match = q.match(regex);
-    if (match) {
-      m2 = parseFloat(match[1]);
-      break;
-    }
-  }
-  
-  // If the fourth m1 regex matched, check if there is a second mass in the text
-  // Example: "A 2kg block hits a 3kg block"
-  const massMatches = [...q.matchAll(/(\d+(?:\.\d+)?)\s*kg/g)];
-  if (massMatches.length >= 2) {
-    m1 = parseFloat(massMatches[0][1]);
-    m2 = parseFloat(massMatches[1][1]);
-  }
+  // Mass constraints: strictly positive (0.1kg to 20.0kg)
+  m1 = Math.max(0.1, Math.min(m1, 20.0));
+  m2 = Math.max(0.1, Math.min(m2, 20.0));
 
-  // Velocity of A
-  const u1Regexes = [
-    /velocity(?: of)?(?: block| cart)? a(?:\s+is|\s*=)?\s*(-?\d+(?:\.\d+)?)/i,
-    /a\s+(?:moving|traveling)(?:\s+at)?\s*(-?\d+(?:\.\d+)?)/i,
-    /speed(?: of)?(?: block| cart)? a(?:\s+is|\s*=)?\s*(-?\d+(?:\.\d+)?)/i,
-    /(-?\d+(?:\.\d+)?)\s*m\/s(?:\s+block|\s+cart)? a/i,
-	/block\s*a\s*\(\s*\d+(?:\.\d+)?\s*kg\s*,\s*(-?\d+(?:\.\d+)?)\s*m\/s\s*\)/i
-  ];
-  for (const regex of u1Regexes) {
-    const match = q.match(regex);
-    if (match) {
-      u1 = parseFloat(match[1]);
-      break;
-    }
-  }
+  // Velocity constraints: clamp to keep within screen limits (-10 m/s to 10 m/s)
+  u1 = Math.max(-10.0, Math.min(u1, 10.0));
+  u2 = Math.max(-10.0, Math.min(u2, 10.0));
 
-  // Velocity of B
-  const u2Regexes = [
-    /velocity(?: of)?(?: block| cart)? b(?:\s+is|\s*=)?\s*(-?\d+(?:\.\d+)?)/i,
-    /b\s+(?:moving|traveling)(?:\s+at)?\s*(-?\d+(?:\.\d+)?)/i,
-    /speed(?: of)?(?: block| cart)? b(?:\s+is|\s*=)?\s*(-?\d+(?:\.\d+)?)/i,
-    /(-?\d+(?:\.\d+)?)\s*m\/s(?:\s+block|\s+cart)? b/i,
-	/block\s*b\s*\(\s*\d+(?:\.\d+)?\s*kg\s*,\s*(-?\d+(?:\.\d+)?)\s*m\/s\s*\)/i
-  ];
-  for (const regex of u2Regexes) {
-    const match = q.match(regex);
-    if (match) {
-      u2 = parseFloat(match[1]);
-      break;
-    }
-  }
-
-  // Check if cart B is stationary / at rest
-  if (q.includes("stationary") || q.includes("at rest") || q.includes("still") || q.includes("velocity of b is 0")) {
-    u2 = 0;
-  }
-
-  // Match general speed pairs, e.g., "moving at 4 m/s and 2 m/s"
-  const speedMatches = [...q.matchAll(/(-?\d+(?:\.\d+)?)\s*m\/s/g)];
-  if (speedMatches.length >= 2 && q.indexOf(speedMatches[0][0]) < q.indexOf("hits")) {
-    u1 = parseFloat(speedMatches[0][1]);
-    // check if second velocity is before B or belongs to B
-    u2 = parseFloat(speedMatches[1][1]);
-  }
-
-  // Elasticity / Coefficient of restitution e
-  if (q.includes("perfectly inelastic") || q.includes("completely inelastic") || q.includes("stick together")) {
-    e = 0.0;
-  } else if (q.includes("partially inelastic") || q.includes("inelastic")) {
-    // Check if coefficient of restitution is specified e.g. "restitution is 0.5" or "e = 0.6"
-    const eMatch = q.match(/(?:restitution|e)\s*(?:is|=)?\s*(0\.\d+)/i);
-    e = eMatch ? parseFloat(eMatch[1]) : 0.0; // default to inelastic stick or moderate inelastic if not specified
-  } else if (q.includes("elastic")) {
-    const eMatch = q.match(/(?:restitution|e)\s*(?:is|=)?\s*(0\.\d+|1(?:\.0)?)/i);
-    e = eMatch ? parseFloat(eMatch[1]) : 1.0; // default to fully elastic
-  }
-
-  // Sanity checks to ensure masses are positive
-  if (m1 <= 0) m1 = 1;
-  if (m2 <= 0) m2 = 1;
+  // Restitution coefficient: clamp between 0.0 (inelastic) and 1.0 (elastic)
+  e = Math.max(0.0, Math.min(e, 1.0));
 
   return { m1, u1, m2, u2, e };
 }
+
+/**
+ * Detailed physics equations model for 1D momentum and energy relationships.
+ * These are used by solver.js to propagate known variables algebraically
+ * and to solve linear simultaneous systems (Tier C).
+ */
+export const COLLISION_EQUATIONS = [
+  // 1. Initial Momentum of Cart 1
+  {
+    name: 'p1_init',
+    vars: ['m1', 'u1', 'p1_init'],
+    residual: (v) => v.m1 * v.u1 - v.p1_init,
+    solve: {
+      p1_init: (v) => v.m1 * v.u1,
+      m1: (v) => v.p1_init / v.u1,
+      u1: (v) => v.p1_init / v.m1
+    }
+  },
+  // 2. Initial Momentum of Cart 2
+  {
+    name: 'p2_init',
+    vars: ['m2', 'u2', 'p2_init'],
+    residual: (v) => v.m2 * v.u2 - v.p2_init,
+    solve: {
+      p2_init: (v) => v.m2 * v.u2,
+      m2: (v) => v.p2_init / v.u2,
+      u2: (v) => v.p2_init / v.m2
+    }
+  },
+  // 3. Initial Total Momentum
+  {
+    name: 'p_total_init',
+    vars: ['p1_init', 'p2_init', 'p_total_init'],
+    residual: (v) => v.p1_init + v.p2_init - v.p_total_init,
+    solve: {
+      p_total_init: (v) => v.p1_init + v.p2_init,
+      p1_init: (v) => v.p_total_init - v.p2_init,
+      p2_init: (v) => v.p_total_init - v.p1_init
+    }
+  },
+  // 4. Final Momentum of Cart 1
+  {
+    name: 'p1_final',
+    vars: ['m1', 'v1', 'p1_final'],
+    residual: (v) => v.m1 * v.v1 - v.p1_final,
+    solve: {
+      p1_final: (v) => v.m1 * v.v1,
+      m1: (v) => v.p1_final / v.v1,
+      v1: (v) => v.p1_final / v.m1
+    }
+  },
+  // 5. Final Momentum of Cart 2
+  {
+    name: 'p2_final',
+    vars: ['m2', 'v2', 'p2_final'],
+    residual: (v) => v.m2 * v.v2 - v.p2_final,
+    solve: {
+      p2_final: (v) => v.m2 * v.v2,
+      m2: (v) => v.p2_final / v.v2,
+      v2: (v) => v.p2_final / v.m2
+    }
+  },
+  // 6. Final Total Momentum
+  {
+    name: 'p_total_final',
+    vars: ['p1_final', 'p2_final', 'p_total_final'],
+    residual: (v) => v.p1_final + v.p2_final - v.p_total_final,
+    solve: {
+      p_total_final: (v) => v.p1_final + v.p2_final,
+      p1_final: (v) => v.p_total_final - v.p2_final,
+      p2_final: (v) => v.p_total_final - v.p1_final
+    }
+  },
+  // 7. Momentum Conservation (Total init = Total final)
+  {
+    name: 'momentum_conservation',
+    vars: ['p_total_init', 'p_total_final'],
+    residual: (v) => v.p_total_init - v.p_total_final,
+    solve: {
+      p_total_init: (v) => v.p_total_final,
+      p_total_final: (v) => v.p_total_init
+    }
+  },
+  // 8. Direct Momentum Equation (allows Tier C coupled solution of v1 and v2)
+  {
+    name: 'momentum_conservation_direct',
+    vars: ['m1', 'u1', 'm2', 'u2', 'v1', 'v2'],
+    residual: (v) => (v.m1 * v.u1 + v.m2 * v.u2) - (v.m1 * v.v1 + v.m2 * v.v2),
+    solve: {
+      v1: (v) => (v.m1 * v.u1 + v.m2 * v.u2 - v.m2 * v.v2) / v.m1,
+      v2: (v) => (v.m1 * v.u1 + v.m2 * v.u2 - v.m1 * v.v1) / v.m2,
+      u1: (v) => (v.m1 * v.v1 + v.m2 * v.v2 - v.m2 * v.u2) / v.m1,
+      u2: (v) => (v.m1 * v.v1 + v.m2 * v.v2 - v.m1 * v.u1) / v.m2,
+      m1: (v) => (v.m2 * (v.v2 - v.u2)) / (v.u1 - v.v1),
+      m2: (v) => (v.m1 * (v.v1 - v.u1)) / (v.u2 - v.v2)
+    }
+  },
+  // 9. Initial Kinetic Energy of Cart 1
+  {
+    name: 'ke1_init',
+    vars: ['m1', 'u1', 'ke1_init'],
+    residual: (v) => 0.5 * v.m1 * Math.pow(v.u1, 2) - v.ke1_init,
+    solve: {
+      ke1_init: (v) => 0.5 * v.m1 * Math.pow(v.u1, 2),
+      m1: (v) => 2 * v.ke1_init / Math.pow(v.u1, 2),
+      u1: (v, hints) => {
+        const val = Math.sqrt(2 * v.ke1_init / v.m1);
+        return hints?.u1 ? val * hints.u1 : val;
+      }
+    },
+    quadratic: { u1: true }
+  },
+  // 10. Initial Kinetic Energy of Cart 2
+  {
+    name: 'ke2_init',
+    vars: ['m2', 'u2', 'ke2_init'],
+    residual: (v) => 0.5 * v.m2 * Math.pow(v.u2, 2) - v.ke2_init,
+    solve: {
+      ke2_init: (v) => 0.5 * v.m2 * Math.pow(v.u2, 2),
+      m2: (v) => 2 * v.ke2_init / Math.pow(v.u2, 2),
+      u2: (v, hints) => {
+        const val = Math.sqrt(2 * v.ke2_init / v.m2);
+        return hints?.u2 ? val * hints.u2 : val;
+      }
+    },
+    quadratic: { u2: true }
+  },
+  // 11. Initial Total Kinetic Energy
+  {
+    name: 'ke_total_init',
+    vars: ['ke1_init', 'ke2_init', 'ke_total_init'],
+    residual: (v) => v.ke1_init + v.ke2_init - v.ke_total_init,
+    solve: {
+      ke_total_init: (v) => v.ke1_init + v.ke2_init,
+      ke1_init: (v) => v.ke_total_init - v.ke2_init,
+      ke2_init: (v) => v.ke_total_init - v.ke1_init
+    }
+  },
+  // 12. Final Kinetic Energy of Cart 1
+  {
+    name: 'ke1_final',
+    vars: ['m1', 'v1', 'ke1_final'],
+    residual: (v) => 0.5 * v.m1 * Math.pow(v.v1, 2) - v.ke1_final,
+    solve: {
+      ke1_final: (v) => 0.5 * v.m1 * Math.pow(v.v1, 2),
+      m1: (v) => 2 * v.ke1_final / Math.pow(v.v1, 2),
+      v1: (v, hints) => {
+        const val = Math.sqrt(2 * v.ke1_final / v.m1);
+        return hints?.v1 ? val * hints.v1 : val;
+      }
+    },
+    quadratic: { v1: true }
+  },
+  // 13. Final Kinetic Energy of Cart 2
+  {
+    name: 'ke2_final',
+    vars: ['m2', 'v2', 'ke2_final'],
+    residual: (v) => 0.5 * v.m2 * Math.pow(v.v2, 2) - v.ke2_final,
+    solve: {
+      ke2_final: (v) => 0.5 * v.m2 * Math.pow(v.v2, 2),
+      m2: (v) => 2 * v.ke2_final / Math.pow(v.v2, 2),
+      v2: (v, hints) => {
+        const val = Math.sqrt(2 * v.ke2_final / v.m2);
+        return hints?.v2 ? val * hints.v2 : val;
+      }
+    },
+    quadratic: { v2: true }
+  },
+  // 14. Final Total Kinetic Energy
+  {
+    name: 'ke_total_final',
+    vars: ['ke1_final', 'ke2_final', 'ke_total_final'],
+    residual: (v) => v.ke1_final + v.ke2_final - v.ke_total_final,
+    solve: {
+      ke_total_final: (v) => v.ke1_final + v.ke2_final,
+      ke1_final: (v) => v.ke_total_final - v.ke2_final,
+      ke2_final: (v) => v.ke_total_final - v.ke1_final
+    }
+  },
+  // 15. Kinetic Energy Lost
+  {
+    name: 'ke_lost',
+    vars: ['ke_total_init', 'ke_total_final', 'ke_lost'],
+    residual: (v) => v.ke_total_init - v.ke_total_final - v.ke_lost,
+    solve: {
+      ke_lost: (v) => v.ke_total_init - v.ke_total_final,
+      ke_total_init: (v) => v.ke_total_final + v.ke_lost,
+      ke_total_final: (v) => v.ke_total_init - v.ke_lost
+    }
+  },
+  // 16. Restitution Coefficient
+  {
+    name: 'restitution',
+    vars: ['u1', 'u2', 'v1', 'v2', 'e'],
+    residual: (v) => (v.v2 - v.v1) - v.e * (v.u1 - v.u2),
+    solve: {
+      e: (v) => (v.v2 - v.v1) / (v.u1 - v.u2),
+      v2: (v) => v.v1 + v.e * (v.u1 - v.u2),
+      v1: (v) => v.v2 - v.e * (v.u1 - v.u2),
+      u1: (v) => v.u2 + (v.v2 - v.v1) / v.e,
+      u2: (v) => v.u1 - (v.v2 - v.v1) / v.e
+    }
+  },
+  // 17. Impulse on B
+  {
+    name: 'impulse_b',
+    vars: ['m2', 'u2', 'v2', 'impulse'],
+    residual: (v) => v.m2 * (v.v2 - v.u2) - v.impulse,
+    solve: {
+      impulse: (v) => v.m2 * (v.v2 - v.u2),
+      m2: (v) => v.impulse / (v.v2 - v.u2),
+      v2: (v) => v.u2 + v.impulse / v.m2,
+      u2: (v) => v.v2 - v.impulse / v.m2
+    }
+  },
+  // 18. Impulse on A (equal and opposite by Newton's Third Law)
+  {
+    name: 'impulse_a',
+    vars: ['m1', 'u1', 'v1', 'impulse'],
+    residual: (v) => v.m1 * (v.v1 - v.u1) + v.impulse,
+    solve: {
+      impulse: (v) => -v.m1 * (v.v1 - v.u1),
+      m1: (v) => -v.impulse / (v.v1 - v.u1),
+      v1: (v) => v.u1 - v.impulse / v.m1,
+      u1: (v) => v.v1 + v.impulse / v.m1
+    }
+  },
+  // 19. Kinetic Energy loss calculated directly from Restitution & Masses
+  {
+    name: 'ke_loss_from_restitution',
+    vars: ['m1', 'm2', 'u1', 'u2', 'e', 'ke_lost'],
+    residual: (v) => {
+      const mu = (v.m1 * v.m2) / (v.m1 + v.m2);
+      return 0.5 * mu * Math.pow(v.u1 - v.u2, 2) * (1 - Math.pow(v.e, 2)) - v.ke_lost;
+    },
+    solve: {
+      ke_lost: (v) => {
+        const mu = (v.m1 * v.m2) / (v.m1 + v.m2);
+        return 0.5 * mu * Math.pow(v.u1 - v.u2, 2) * (1 - Math.pow(v.e, 2));
+      },
+      e: (v) => {
+        const mu = (v.m1 * v.m2) / (v.m1 + v.m2);
+        const ratio = v.ke_lost / (0.5 * mu * Math.pow(v.u1 - v.u2, 2));
+        return Math.sqrt(Math.max(0, 1 - ratio));
+      }
+    }
+  }
+];
+
+
