@@ -7,9 +7,10 @@ import * as THREE from 'three';
 function VectorArrow({ position, value, color }) {
   // Render velocity vector arrow. Scale arrow length with velocity value
   const mag = Math.abs(value);
-  if (mag < 0.05) return null;
+  if (mag < 0.0001) return null;
 
-  const arrowLength = Math.min(mag * 0.4 + 0.5, 3.5);
+  // Logarithmic scaling for arrow length so high speeds (up to 5000 m/s) fit in view
+  const arrowLength = Math.max(0.5, Math.min(Math.log10(mag + 1) * 0.8 + 0.2, 3.5));
   const dir = value >= 0 ? 1 : -1;
   const cylinderLength = arrowLength * 0.7;
   const coneLength = arrowLength * 0.3;
@@ -49,9 +50,10 @@ function SimulationScene({
   const blockARef = useRef();
   const blockBRef = useRef();
 
-  // Width of blocks proportional to mass (capped for layout safety)
-  const w1 = Math.min(0.8 + params.m1 * 0.12, 2.5);
-  const w2 = Math.min(0.8 + params.m2 * 0.12, 2.5);
+  // Proportional logarithmic scaling for block width to handle mass from 0.0001kg to 5000kg
+  const getVisualWidth = (m) => Math.max(0.4, Math.min(0.5 + Math.log10(m * 1000) * 0.25, 2.5));
+  const w1 = getVisualWidth(params.m1);
+  const w2 = getVisualWidth(params.m2);
 
   // Position offset to place blocks exactly on track surface (y = 0.1)
   const blockHeight = 0.8;
@@ -160,21 +162,29 @@ function SimulationScene({
         </mesh>
 
         {/* Dynamic Track scale ticks */}
-        {[-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10].map((tick) => (
-          <group key={tick} position={[tick, 0.06, 0.45]}>
-            {/* Tick Mark */}
-            <mesh>
-              <boxGeometry args={[0.04, 0.02, 0.15]} />
-              <meshBasicMaterial color="#64748b" />
-            </mesh>
-            {/* Text label */}
-            <Html center distanceFactor={10} position={[0, -0.2, 0.15]}>
-              <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                {tick}m
-              </span>
-            </Html>
-          </group>
-        ))}
+        {[-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10].map((tick) => {
+          const visualScale = simState.visualScale || 1.0;
+          const physicalTickVal = tick / visualScale;
+          const tickLabel = Math.abs(physicalTickVal) >= 1000
+            ? (physicalTickVal / 1000).toFixed(2).replace(/(\.\d*?[1-9])0+$|\.00$/, '$1') + 'km'
+            : physicalTickVal.toFixed(2).replace(/(\.\d*?[1-9])0+$|\.00$/, '$1') + 'm';
+
+          return (
+            <group key={tick} position={[tick, 0.06, 0.45]}>
+              {/* Tick Mark */}
+              <mesh>
+                <boxGeometry args={[0.04, 0.02, 0.15]} />
+                <meshBasicMaterial color="#64748b" />
+              </mesh>
+              {/* Text label */}
+              <Html center distanceFactor={10} position={[0, -0.2, 0.15]}>
+                <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                  {tickLabel}
+                </span>
+              </Html>
+            </group>
+          );
+        })}
       </group>
 
       {/* Collision expanding shockwave ring */}
@@ -234,9 +244,9 @@ function SimulationScene({
 			<Html center distanceFactor={8} position={[0, blockHeight/2 + 0.4, 0]}>
 			  <div className="html-label" style={{ borderLeft: '3px solid var(--primary)' }}>
 				<strong style={{ color: 'var(--primary)' }}>Cart A</strong>
-				<span>m = {params.m1.toFixed(1)} kg</span>
-				<span>v = {simState.v1.toFixed(2)} m/s</span>
-				<span>p = {p1.toFixed(2)} kg·m/s</span>
+				<span>m = {params.m1.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} kg</span>
+				<span>v = {simState.v1.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} m/s</span>
+				<span>p = {p1.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} kg·m/s</span>
 				<div className="html-label-arrow" />
 			  </div>
 			</Html>
@@ -285,9 +295,9 @@ function SimulationScene({
 			<Html center distanceFactor={8} position={[0, blockHeight/2 + 0.4, 0]}>
 			  <div className="html-label" style={{ borderLeft: '3px solid var(--secondary)' }}>
 				<strong style={{ color: 'var(--secondary)' }}>Cart B</strong>
-				<span>m = {params.m2.toFixed(1)} kg</span>
-				<span>v = {simState.v2.toFixed(2)} m/s</span>
-				<span>p = {p2.toFixed(2)} kg·m/s</span>
+				<span>m = {params.m2.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} kg</span>
+				<span>v = {simState.v2.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} m/s</span>
+				<span>p = {p2.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} kg·m/s</span>
 				<div className="html-label-arrow" />
 			  </div>
 			</Html>
@@ -297,9 +307,9 @@ function SimulationScene({
 		  <Html center distanceFactor={8} position={[combinedX, blockHeight + 0.7, 0]}>
 			<div className="html-label" style={{borderLeft: '3px solid #f59e0b'}}>
 				<strong style={{ color: '#f59e0b' }}>Combined Cart</strong>
-				<span>m = {combinedMass.toFixed(1)} kg</span>
-				<span>v = {combinedVelocity.toFixed(2)} m/s</span>
-				<span>p = {combinedMomentum.toFixed(2)} kg·m/s</span>
+				<span>m = {combinedMass.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} kg</span>
+				<span>v = {combinedVelocity.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} m/s</span>
+				<span>p = {combinedMomentum.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1')} kg·m/s</span>
 			    <div className="html-label-arrow" />
 			</div>
 		  </Html>

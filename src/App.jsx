@@ -35,9 +35,9 @@ export default function App() {
       if (isPlaying) {
         setTime((prev) => {
           const nextTime = prev + dt;
-          if (nextTime >= 4.0) {
+          if (nextTime >= 15.0) {
             setIsPlaying(false);
-            return 4.0;
+            return 15.0;
           }
           return nextTime;
         });
@@ -127,18 +127,18 @@ export default function App() {
               <div className="hud-data-row">
                 <span>Total Momentum:</span>
                 <span className="hud-value">
-                  {outcome.p_total_init.toFixed(2)} kg·m/s
+                  {outcome.p_total_init.toFixed(4)} kg·m/s
                 </span>
               </div>
               <div className="hud-data-row">
                 <span>Energy Change:</span>
                 <span className="hud-value" style={{ color: Math.abs(outcome.ke_lost) > 0.01 ? 'var(--accent-orange)' : 'var(--secondary)' }}>
-                  -{outcome.ke_lost.toFixed(2)} J
+                  -{outcome.ke_lost.toFixed(4)} J
                 </span>
               </div>
               <div className="hud-data-row">
                 <span>Restitution (e):</span>
-                <span className="hud-value">{params.e.toFixed(2)}</span>
+                <span className="hud-value">{params.e.toFixed(4)}</span>
               </div>
             </div>
           </div>
@@ -146,7 +146,7 @@ export default function App() {
           {/* Floating Impulse Flash Alert on collision */}
           {showImpulseFlash && simState.didCollide && (
             <div className={`impulse-flash ${hideImpulseFlash ? "fade-out" : ""}`}>
-              💥 IMPULSE: J = {outcome.impulseB.toFixed(2)} Ns
+              💥 IMPULSE: J = {outcome.impulseB.toFixed(4)} Ns
             </div>
           )}
 
@@ -172,7 +172,7 @@ export default function App() {
             </button>
             <div style={{ borderLeft: '1px solid rgba(255, 255, 255, 0.1)', height: '20px', margin: '0 4px' }} />
             <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', paddingRight: '8px', color: 'var(--text-secondary)' }}>
-              {time.toFixed(2)}s / 4.00s
+              {time.toFixed(4)}s / 15.0000s
             </span>
           </div>
         </div>
