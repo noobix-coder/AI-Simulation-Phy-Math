@@ -45,9 +45,9 @@ const PRESETS = [
     query: "A 3kg cart moving at 5m/s hits a 2kg stationary cart and they stick together."
   },
   {
-    label: "Opposing Directions Collision",
-    text: "A 2 kg block A (4 m/s) and 3 kg block B (-2 m/s) crash in a partially elastic collision (e = 0.5).",
-    query: "Block A (2kg, 4 m/s) and Block B (3kg, -2 m/s) collide with coefficient of restitution e = 0.5."
+    label: "Bullet striking a stationary Car",
+    text: "A high-speed bullet (15 g, 900 m/s) impacts a heavy stationary car (1800 kg) and sticks to it.",
+    query: "A 15g bullet moving at 900 m/s hits a stationary 1800kg car and they stick together."
   },
   {
     label: "Heavy projectile hitting light target",
@@ -115,50 +115,54 @@ Rules:
 3. If exactly one of m1, u1, m2, u2, e is missing, AND at least one of v1 or v2 is given, set solve_type = "backward_param" and unknown_param to the missing base parameter's name.
 4. If more than one base parameter is missing and there isn't enough given information (e.g. two unknowns but the question only provides one final velocity), set is_solvable = false, solve_type = "invalid", and write a short clarification_needed question asking the student for the missing value.
 5. If the question does not describe a 1D two-object collision at all, set is_solvable = false and explain briefly in clarification_needed.
-6. Units: assume kg for mass, m/s for velocity unless stated otherwise. If a unit conversion is stated (e.g. "500 g"), convert it yourself before extraction (e.g. 0.5) — this is unit conversion, not physics-solving, so it's fine to do here.
+6. Units: convert all input values to standard SI units (kg for mass, m/s for velocity) before extraction. For example, convert '15 g' to 0.015, '100 g' to 0.1, '36 km/h' to 10, '100 cm/s' to 1.0, '2 km/s' to 2000.
 7. A "stationary" or "at rest" object has velocity 0. A collision where the objects "stick together" or is "completely inelastic" has coefficient of restitution e = 0. Treat these as stated facts, not guesses.
 8. Sign hints: Use context clues to infer velocity signs (e.g. "moving to the right" -> 1, "moving to the left" -> -1, "rebound" -> negative relative to initial, etc.).
 9. Output ONLY the JSON object. No prose, no markdown fences.
 10. The 'targets' array must ONLY contain standard variable names from the allowed list: ["m1", "u1", "m2", "u2", "e", "v1", "v2", "ke_lost", "impulse"]. Never use custom names like "v_final_common", "velocity", "energy_loss", etc.
 
-
 JSON Schema Output Format:
 {
-  "is_solvable": boolean,
-  "solve_type": "forward_outcome" | "backward_param" | "invalid",
-  "unknown_param": "m1" | "u1" | "m2" | "u2" | "e" | null,
-  "clarification_needed": string | null,
+  "is_solvable": true,
+  "solve_type": "forward_outcome",
+  "unknown_param": null,
+  "clarification_needed": null,
   "known": {
-    "m1": number | null,            // mass of Block A (kg)
-    "u1": number | null,            // initial velocity of Block A (m/s)
-    "m2": number | null,            // mass of Block B (kg)
-    "u2": number | null,            // initial velocity of Block B (m/s)
-    "e": number | null,             // coefficient of restitution (0 to 1)
-    "v1": number | null,            // final velocity of Block A (m/s)
-    "v2": number | null,            // final velocity of Block B (m/s)
-    "p1_init": number | null,       // initial momentum of Block A (kg*m/s)
-    "p2_init": number | null,       // initial momentum of Block B (kg*m/s)
-    "p_total_init": number | null,  // total initial momentum (kg*m/s)
-    "p1_final": number | null,      // final momentum of Block A (kg*m/s)
-    "p2_final": number | null,      // final momentum of Block B (kg*m/s)
-    "p_total_final": number | null, // total final momentum (kg*m/s)
-    "ke1_init": number | null,      // initial kinetic energy of Block A (J)
-    "ke2_init": number | null,      // initial kinetic energy of Block B (J)
-    "ke_total_init": number | null, // total initial kinetic energy (J)
-    "ke1_final": number | null,     // final kinetic energy of Block A (J)
-    "ke2_final": number | null,     // final kinetic energy of Block B (J)
-    "ke_total_final": number | null,// total final kinetic energy (J)
-    "ke_lost": number | null,       // kinetic energy lost (J)
-    "impulse": number | null        // impulse on Block B (Ns)
+    "m1": null,
+    "u1": null,
+    "m2": null,
+    "u2": null,
+    "e": null,
+    "v1": null,
+    "v2": null,
+    "p1_init": null,
+    "p2_init": null,
+    "p_total_init": null,
+    "p1_final": null,
+    "p2_final": null,
+    "p_total_final": null,
+    "ke1_init": null,
+    "ke2_init": null,
+    "ke_total_init": null,
+    "ke1_final": null,
+    "ke2_final": null,
+    "ke_total_final": null,
+    "ke_lost": null,
+    "impulse": null
   },
   "sign_hints": {
-    "u1": 1 | -1 | null,
-    "u2": 1 | -1 | null,
-    "v1": 1 | -1 | null,
-    "v2": 1 | -1 | null
+    "u1": null,
+    "u2": null,
+    "v1": null,
+    "v2": null
   },
-  "targets": string[] // list of variables requested to be solved. Must only use keys from this list: ["m1", "u1", "m2", "u2", "e", "v1", "v2", "ke_lost", "impulse"]. If a common velocity is requested, use ["v1", "v2"].
-}`;
+  "targets": []
+}
+
+Key Explanations for Reference:
+- solve_type: Can be "forward_outcome", "backward_param", or "invalid".
+- unknown_param: The missing base parameter to solve for ("m1", "u1", "m2", "u2", "e") or null.
+- targets: List of variables requested to be solved (e.g. ["v1", "v2"], ["ke_lost"], etc.). Use keys from: ["m1", "u1", "m2", "u2", "e", "v1", "v2", "ke_lost", "impulse"].`;
 
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
@@ -188,7 +192,14 @@ JSON Schema Output Format:
         throw new Error("No content received from OpenRouter API.");
       }
 
-      const parsedJSON = JSON.parse(textResult);
+      // Safe clean to strip code block syntax if returned by proxy
+      const cleanText = textResult
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/, "")
+        .replace(/\s*```$/, "")
+        .trim();
+
+      const parsedJSON = JSON.parse(cleanText);
 
       // Normalize target names to our physics graph variables
       const rawTargets = parsedJSON.targets || [];

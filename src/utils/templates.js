@@ -15,10 +15,10 @@ import { calculateCollision } from './physics';
  * @returns {string} LaTeX-formatted markdown response
  */
 export function generateExplanation(initialKnown, solved, targets = []) {
-  // Format numbers nicely
+  // Format numbers nicely to up to 4 decimal places
   const f = (val) => {
     if (val === null || val === undefined) return '?';
-    return Number(val).toFixed(2).replace(/\.00$/, '');
+    return Number(val).toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0000$/, '$1');
   };
 
   let text = `### 1. Extracted Facts from Query\n`;

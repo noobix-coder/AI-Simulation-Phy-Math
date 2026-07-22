@@ -80,32 +80,42 @@ export function getSimulationStateAtTime(t, m1, u1, m2, u2, e) {
   const relativeVelocity = u1 - u2;
   const outcome = calculateCollision(m1, u1, m2, u2, e);
 
-  let t_collision = 2.0; // We target collision at t = 2.0s
   let didCollide = false;
-
   if (relativeVelocity > 0) {
     didCollide = true;
   }
 
-  // Calculate starting positions
-  // We want x1(t_collision) = 0 and x2(t_collision) = 0
-  // So x1_start = -u1 * t_collision, x2_start = -u2 * t_collision
-  let x1_start = -6;
-  let x2_start = 6;
-  
-  if (didCollide) {
-    x1_start = -u1 * t_collision;
-    x2_start = -u2 * t_collision;
+  // Visual velocity scaling: Cap visual velocity to 8.0 units/s to fit on track
+  const maxSpeed = Math.max(Math.abs(u1), Math.abs(u2), Math.abs(outcome.v1), Math.abs(outcome.v2));
+  const visualScale = maxSpeed > 8.0 ? 8.0 / maxSpeed : 1.0;
 
-    // Capping positions so they don't start off-screen
-    // If they start too far, we scale down the collision time
-    const maxBound = 7;
+  const u1_vis = u1 * visualScale;
+  const u2_vis = u2 * visualScale;
+  const v1_vis = outcome.v1 * visualScale;
+  const v2_vis = outcome.v2 * visualScale;
+
+  let t_collision = 4.0; // Target collision at t = 4.0s for the 15s timeline
+  let x1_start = -6.0;
+  let x2_start = 6.0;
+
+  if (didCollide) {
+    x1_start = -u1_vis * t_collision;
+    x2_start = -u2_vis * t_collision;
+
+    // Cap starting positions within track bounds [-10, 10]
+    const maxBound = 10.0;
     const currentMax = Math.max(Math.abs(x1_start), Math.abs(x2_start));
     if (currentMax > maxBound) {
-      t_collision = maxBound / Math.max(Math.abs(u1), Math.abs(u2));
-      x1_start = -u1 * t_collision;
-      x2_start = -u2 * t_collision;
+      t_collision = maxBound / Math.max(Math.abs(u1_vis), Math.abs(u2_vis));
+      x1_start = -u1_vis * t_collision;
+      x2_start = -u2_vis * t_collision;
     }
+  } else {
+    // If they do not collide (u1 <= u2), place them at standard start positions
+    // where Cart A is on the left (-4.0) and Cart B is on the right (4.0).
+    // This mathematically guarantees they will never overlap since u2 >= u1.
+    x1_start = -4.0;
+    x2_start = 4.0;
   }
 
   const x_collision = 0; // collision happens at center x = 0
@@ -113,8 +123,8 @@ export function getSimulationStateAtTime(t, m1, u1, m2, u2, e) {
   if (didCollide && t >= t_collision) {
     const dt = t - t_collision;
     return {
-      x1: x_collision + outcome.v1 * dt,
-      x2: x_collision + outcome.v2 * dt,
+      x1: x_collision + v1_vis * dt,
+      x2: x_collision + v2_vis * dt,
       v1: outcome.v1,
       v2: outcome.v2,
       t_collision,
@@ -123,13 +133,14 @@ export function getSimulationStateAtTime(t, m1, u1, m2, u2, e) {
       collisionX: x_collision,
       x1_start,
       x2_start,
-      outcome
+      outcome,
+      visualScale
     };
   }
 
   return {
-    x1: x1_start + u1 * t,
-    x2: x2_start + u2 * t,
+    x1: x1_start + u1_vis * t,
+    x2: x2_start + u2_vis * t,
     v1: u1,
     v2: u2,
     t_collision,
@@ -138,7 +149,8 @@ export function getSimulationStateAtTime(t, m1, u1, m2, u2, e) {
     collisionX: null,
     x1_start,
     x2_start,
-    outcome
+    outcome,
+    visualScale
   };
 }
 
@@ -164,13 +176,13 @@ export function validateAndClampParams(rawParams) {
   if (isNaN(u2)) u2 = 0.0;
   if (isNaN(e)) e = 1.0;
 
-  // Mass constraints: strictly positive (0.1kg to 20.0kg)
-  m1 = Math.max(0.1, Math.min(m1, 20.0));
-  m2 = Math.max(0.1, Math.min(m2, 20.0));
+  // Mass constraints: strictly positive (0.0001kg to 5000.0kg)
+  m1 = Math.max(0.0001, Math.min(m1, 5000.0));
+  m2 = Math.max(0.0001, Math.min(m2, 5000.0));
 
-  // Velocity constraints: clamp to keep within screen limits (-10 m/s to 10 m/s)
-  u1 = Math.max(-10.0, Math.min(u1, 10.0));
-  u2 = Math.max(-10.0, Math.min(u2, 10.0));
+  // Velocity constraints: clamp to keep within limits (-5000 m/s to 5000 m/s)
+  u1 = Math.max(-5000.0, Math.min(u1, 5000.0));
+  u2 = Math.max(-5000.0, Math.min(u2, 5000.0));
 
   // Restitution coefficient: clamp between 0.0 (inelastic) and 1.0 (elastic)
   e = Math.max(0.0, Math.min(e, 1.0));
